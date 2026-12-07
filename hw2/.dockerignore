@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.git
+.idea
+.vscode
+bin
+order-service
+*.exe
+*.test
+coverage.*

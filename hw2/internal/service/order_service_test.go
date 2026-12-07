@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -39,9 +40,13 @@ func (r *fakeRepository) List(_ context.Context) ([]order.Order, error) {
 	return append([]order.Order(nil), r.items...), nil
 }
 
-func (r *fakeRepository) Update(_ context.Context, value order.Order) (order.Order, error) {
+func (r *fakeRepository) Update(_ context.Context, id int64, change func(order.Order) (order.Order, error)) (order.Order, error) {
 	for i := range r.items {
-		if r.items[i].ID == value.ID {
+		if r.items[i].ID == id {
+			value, err := change(r.items[i])
+			if err != nil {
+				return order.Order{}, err
+			}
 			r.items[i] = value
 			return value, nil
 		}
@@ -86,6 +91,11 @@ func TestCreateValidation(t *testing.T) {
 		{name: "negative quantity", input: order.CreateOrderInput{Items: []order.Item{{Name: "Book", Quantity: -1, Price: 100}}}},
 		{name: "zero price", input: order.CreateOrderInput{Items: []order.Item{{Name: "Book", Quantity: 1, Price: 0}}}},
 		{name: "negative price", input: order.CreateOrderInput{Items: []order.Item{{Name: "Book", Quantity: 1, Price: -100}}}},
+		{name: "multiplication overflow", input: order.CreateOrderInput{Items: []order.Item{{Name: "Book", Quantity: 1000000, Price: math.MaxInt64}}}},
+		{name: "addition overflow", input: order.CreateOrderInput{Items: []order.Item{
+			{Name: "Book", Quantity: 1, Price: math.MaxInt64},
+			{Name: "Pen", Quantity: 1, Price: 1},
+		}}},
 	}
 
 	for _, tt := range tests {
@@ -98,6 +108,15 @@ func TestCreateValidation(t *testing.T) {
 			assert.ErrorIs(t, err, order.ErrInvalidOrder)
 		})
 	}
+}
+
+func TestCreateAtInt64Limit(t *testing.T) {
+	s := service.NewOrderService(newFakeRepository())
+	value, err := s.Create(context.Background(), order.CreateOrderInput{
+		Items: []order.Item{{Name: "Limit", Quantity: 1, Price: math.MaxInt64}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(math.MaxInt64), value.TotalPrice)
 }
 
 func TestGetByIDAndList(t *testing.T) {

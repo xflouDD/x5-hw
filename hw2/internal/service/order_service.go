@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"math"
 	"strings"
 	"time"
 
@@ -27,10 +28,13 @@ func (s *OrderService) Create(ctx context.Context, input order.CreateOrderInput)
 			return order.Order{}, order.ErrInvalidOrder
 		}
 
+		if item.Price > (math.MaxInt64-total)/int64(item.Quantity) {
+			return order.Order{}, order.ErrInvalidOrder
+		}
 		total += item.Price * int64(item.Quantity)
 	}
 
-	now := time.Now().UTC()
+	now := time.Now()
 	value := order.Order{
 		Items:      append([]order.Item(nil), input.Items...),
 		TotalPrice: total,
@@ -56,20 +60,17 @@ func (s *OrderService) UpdateStatus(ctx context.Context, id int64, status order.
 		return order.Order{}, order.ErrInvalidStatus
 	}
 
-	value, err := s.repository.GetByID(ctx, id)
-	if err != nil {
-		return order.Order{}, err
-	}
-	if !canTransition(value.Status, status) {
-		return order.Order{}, order.ErrInvalidStatusTransition
-	}
-
-	value.Status = status
-	value.History = append(value.History, order.StatusChange{
-		Status:    status,
-		ChangedAt: time.Now().UTC(),
+	return s.repository.Update(ctx, id, func(value order.Order) (order.Order, error) {
+		if !canTransition(value.Status, status) {
+			return order.Order{}, order.ErrInvalidStatusTransition
+		}
+		value.Status = status
+		value.History = append(value.History, order.StatusChange{
+			Status:    status,
+			ChangedAt: time.Now(),
+		})
+		return value, nil
 	})
-	return s.repository.Update(ctx, value)
 }
 
 func (s *OrderService) History(ctx context.Context, id int64) ([]order.StatusChange, error) {
